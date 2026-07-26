@@ -282,7 +282,7 @@ export default function SettingsScreen() {
             <View
               style={[
                 styles.premiumAction,
-                { backgroundColor: colors.brandPrimary, alignSelf: "stretch" }
+                { backgroundColor: colors.brandPrimary }
               ]}
             >
               <Ionicons

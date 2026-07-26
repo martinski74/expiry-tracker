@@ -165,7 +165,7 @@ export const translations = {
       noSubscriptionTitle: "No Purchase Found",
       noSubscriptionMessage: "No previous purchase was found for this account.",
       restoreErrorMessage: "Failed to restore purchases. Please try again.",
-      securePayment: "Secure payment via App Store / Google Play",
+      securePayment: "Secure payment via {store}",
       features: {
         unlimited: "Unlimited Documents",
         unlimitedDesc:
@@ -349,7 +349,7 @@ export const translations = {
         "Не открихме предишна покупка, свързана с този акаунт.",
       restoreErrorMessage:
         "Не успяхме да възстановим покупките. Моля, опитайте отново.",
-      securePayment: "Защитено плащане през App Store / Google Play",
+      securePayment: "Защитено плащане през {store}",
       features: {
         unlimited: "Неограничени документи",
         unlimitedDesc:

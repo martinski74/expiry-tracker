@@ -6,7 +6,8 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Alert,
-  ScrollView
+  ScrollView,
+  Platform
 } from "react-native";
 import { useRouter } from "expo-router";
 import Purchases, {
@@ -41,13 +42,17 @@ export default function PremiumScreen() {
       try {
         setLoading(true);
         const offerings = await Purchases.getOfferings();
+        console.log("Offerins: ", offerings.current);
 
         if (offerings.current !== null) {
           // Търсим lifetime пакет от RevenueCat
-          if (offerings.current.lifetime !== null) {
+          if (offerings.current?.lifetime) {
             setPremiumPackage(offerings.current.lifetime);
-          } else if (offerings.current.availablePackages.length > 0) {
-            setPremiumPackage(offerings.current.availablePackages[0]);
+          } else {
+            console.warn(
+              "⚠️ Error: Lifetime package is missing from RevenueCat's active offer!"
+            );
+            setPremiumPackage(null);
           }
         }
       } catch (e) {
@@ -386,7 +391,10 @@ export default function PremiumScreen() {
           <Text
             style={[styles.footerText, { color: colors.onSurfaceTertiary }]}
           >
-            {t("premium.securePayment")}
+            {t("premium.securePayment").replace(
+              "{store}",
+              Platform.OS === "ios" ? "App Store" : "Play Store"
+            )}
           </Text>
         </View>
       </ScrollView>
