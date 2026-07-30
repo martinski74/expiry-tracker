@@ -314,15 +314,12 @@ export async function syncAllNotifications(
           docId: candidate.docId
         },
         badge: 1,
-        ...Platform.select({
-          android: {
-            channelId: "default"
-          }
-        })
+        sound: "default"
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
-        date: candidate.fireAt
+        date: candidate.fireAt,
+        ...(Platform.OS === "android" ? { channelId: "default" } : {})
       }
     });
 
