@@ -9,6 +9,7 @@ import {
   Platform,
   KeyboardAvoidingView,
   Alert,
+  Linking,
   ActivityIndicator
 } from "react-native";
 import { Stack, useRouter, useLocalSearchParams } from "expo-router";
@@ -136,21 +137,50 @@ export default function NewDocumentScreen() {
       });
 
       if (reminderDays.length > 0) {
-        const perm = await ensurePermission();
-        if (perm.granted) {
-          await scheduleForDocument({
-            docId: newId,
-            title: title.trim(),
-            expiryISO: toISODate(expiryDate!),
-            reminderDays,
-            notifTitleTemplate: t("form.notifTitleSoon"),
-            bodyTemplates: {
-              today: t("form.notifBodyToday"),
-              tomorrow: t("form.notifBodyTomorrow"),
-              daysTemplate: t("form.notifBodyDays")
-            }
-          });
+        const permission = await ensurePermission();
+
+        if (!permission.granted) {
+          triggerHaptic("success");
+          setSaving(false);
+
+          Alert.alert(
+            t("form.notifPermissionDeniedTitle"),
+            t("form.notifPermissionMessage"),
+            [
+              {
+                text: t("common.ok"),
+                style: "cancel",
+                onPress: () => router.back()
+              },
+              {
+                text: t("form.openSettings"),
+                onPress: () => {
+                  router.back();
+
+                  void Linking.openSettings().catch((error) => {
+                    console.warn("[Notif] opening settings failed:", error);
+                  });
+                }
+              }
+            ],
+            { cancelable: false }
+          );
+
+          return;
         }
+
+        await scheduleForDocument({
+          docId: newId,
+          title: title.trim(),
+          expiryISO: toISODate(expiryDate!),
+          reminderDays,
+          notifTitleTemplate: t("form.notifTitleSoon"),
+          bodyTemplates: {
+            today: t("form.notifBodyToday"),
+            tomorrow: t("form.notifBodyTomorrow"),
+            daysTemplate: t("form.notifBodyDays")
+          }
+        });
       }
 
       triggerHaptic("success");
