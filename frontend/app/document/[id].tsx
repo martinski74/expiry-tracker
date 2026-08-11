@@ -8,6 +8,8 @@ import {
   TextInput,
   Platform,
   KeyboardAvoidingView,
+  Alert,
+  Linking,
   ActivityIndicator
 } from "react-native";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
@@ -122,22 +124,51 @@ export default function EditDocumentScreen() {
       });
       // Update notifications to ensure title or expiry date changes are reflected
       if (reminderDays.length > 0) {
-        const perm = await ensurePermission();
-        if (perm.granted) {
-          await rescheduleForDocument({
-            docId: id,
-            title: title.trim(),
-            expiryISO: toISODate(expiryDate!),
-            reminderDays,
-            previousReminderDays: originalReminders,
-            notifTitleTemplate: t("form.notifTitleSoon"),
-            bodyTemplates: {
-              today: t("form.notifBodyToday"),
-              tomorrow: t("form.notifBodyTomorrow"),
-              daysTemplate: t("form.notifBodyDays")
-            }
-          });
+        const permission = await ensurePermission();
+
+        if (!permission.granted) {
+          triggerHaptic("success");
+          setSaving(false);
+
+          Alert.alert(
+            t("form.notifPermissionDeniedTitle"),
+            t("form.notifPermissionMessage"),
+            [
+              {
+                text: t("common.ok"),
+                style: "cancel",
+                onPress: () => router.back()
+              },
+              {
+                text: t("form.openSettings"),
+                onPress: () => {
+                  router.back();
+
+                  void Linking.openSettings().catch((error) => {
+                    console.warn("[Notif] opening settings failed:", error);
+                  });
+                }
+              }
+            ],
+            { cancelable: false }
+          );
+
+          return;
         }
+
+        await rescheduleForDocument({
+          docId: id,
+          title: title.trim(),
+          expiryISO: toISODate(expiryDate!),
+          reminderDays,
+          previousReminderDays: originalReminders,
+          notifTitleTemplate: t("form.notifTitleSoon"),
+          bodyTemplates: {
+            today: t("form.notifBodyToday"),
+            tomorrow: t("form.notifBodyTomorrow"),
+            daysTemplate: t("form.notifBodyDays")
+          }
+        });
       } else if (originalReminders.length > 0) {
         // User disabled all reminders
         await cancelForDocument(id, originalReminders);

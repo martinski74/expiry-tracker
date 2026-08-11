@@ -1,176 +1,367 @@
 import { Platform } from "react-native";
 import * as Notifications from "expo-notifications";
+import { getAllDocuments, parseNotifyDays } from "../db/documents";
 
-// Configure foreground display behaviour.
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowAlert: true,
     shouldShowBanner: true,
     shouldShowList: true,
     shouldPlaySound: true,
-    shouldSetBadge: true // Позволява бадж, когато приложението е отворено
+    shouldSetBadge: true
   })
 });
 
 const ID_PREFIX = "expirytracker:doc";
+const IOS_PENDING_NOTIFICATION_LIMIT = 60;
 
-function buildIdentifier(docId: number, days: number): string {
-  return `${ID_PREFIX}:${docId}:${days}`;
-}
+export type NotificationCopy = {
+  titleTemplate: string;
+  bodyToday: string;
+  bodyTomorrow: string;
+  bodyDays: string;
+};
 
-/**
- * Помощна функция за създаване на Android Notification Channel.
- * Без това приложението не се появява в Settings -> Notifications на Android.
- */
-async function configureAndroidChannel() {
-  if (Platform.OS === "android") {
-    await Notifications.setNotificationChannelAsync("default", {
-      name: "Expiry Notification",
-      importance: Notifications.AndroidImportance.MAX,
-      vibrationPattern: [0, 250, 250, 250],
-      showBadge: true // КРИТИЧНО: Казва на Android да показва точка/цифра на иконката
-    });
-  }
-}
-
-/**
- * Request notification permission. Returns true if granted.
- * Safe to call multiple times — only prompts once.
- */
-export async function ensurePermission(): Promise<{
-  granted: boolean;
-  canAskAgain: boolean;
-}> {
-  if (Platform.OS === "web") return { granted: false, canAskAgain: false };
-
-  const settings = await Notifications.getPermissionsAsync();
-  if (settings.granted) {
-    // Ако вече имаме разрешение, уверяваме се, че каналът е създаден
-    await configureAndroidChannel();
-    return { granted: true, canAskAgain: true };
-  }
-  if (!settings.canAskAgain) {
-    return { granted: false, canAskAgain: false };
-  }
-
-  const req = await Notifications.requestPermissionsAsync({
-    ios: {
-      allowAlert: true,
-      allowBadge: true, // Смених го на true за iOS, в случай че реша да го пускам и там
-      allowSound: true
-    }
-  });
-
-  if (req.granted) {
-    // Създаваме канала веднага след като потребителят натисне "Позволи"
-    await configureAndroidChannel();
-  }
-
-  return {
-    granted: req.granted,
-    canAskAgain: req.canAskAgain ?? true
-  };
-}
+export type NotificationSyncResult = {
+  scheduled: number;
+  cancelled: number;
+  skippedPast: number;
+  skippedInvalidDate: number;
+  skippedCapacity: number;
+  skippedPermission: boolean;
+};
 
 type ScheduleInput = {
   docId: number;
   title: string;
   expiryISO: string;
   reminderDays: number[];
-  /** EN/BG strings for the body. Pass already-translated strings. */
-  notifTitleTemplate: string; // contains "{title}"
+  notifTitleTemplate: string;
   bodyTemplates: {
     today: string;
     tomorrow: string;
-    daysTemplate: string; // contains "{n}"
+    daysTemplate: string;
   };
 };
 
-/**
- * Schedule local notifications for each reminderDay (e.g. [30, 7, 1]).
- * Already-passed reminder times are silently skipped.
- * No-op on web.
- */
-export async function scheduleForDocument(input: ScheduleInput): Promise<void> {
-  if (Platform.OS === "web") return;
+type NotificationCandidate = {
+  identifier: string;
+  docId: number;
+  title: string;
+  days: number;
+  fireAt: Date;
+};
 
-  const [year, month, day] = input.expiryISO.split("-").map(Number);
-  const expiry = new Date(year, month - 1, day, 8, 0, 0, 0); // notify at 8am local time
+function buildIdentifier(docId: number, days: number): string {
+  return `${ID_PREFIX}:${docId}:${days}`;
+}
 
-  const now = new Date();
+function isPermissionGranted(
+  settings: Notifications.NotificationPermissionsStatus
+): boolean {
+  if (Platform.OS !== "ios") {
+    return settings.granted;
+  }
 
-  for (const days of input.reminderDays) {
-    const fireAt = new Date(expiry);
+  const iosStatus = settings.ios?.status;
+
+  return (
+    iosStatus === Notifications.IosAuthorizationStatus.AUTHORIZED ||
+    iosStatus === Notifications.IosAuthorizationStatus.PROVISIONAL ||
+    iosStatus === Notifications.IosAuthorizationStatus.EPHEMERAL
+  );
+}
+
+function createExpiryDateAtEight(expiryISO: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(expiryISO);
+
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+
+  const date = new Date(year, month - 1, day, 8, 0, 0, 0);
+
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return null;
+  }
+
+  return date;
+}
+
+function createBody(days: number, copy: NotificationCopy): string {
+  if (days === 0) return copy.bodyToday;
+  if (days === 1) return copy.bodyTomorrow;
+
+  return copy.bodyDays.replace("{n}", String(days));
+}
+
+function getCandidatesForDocument(
+  docId: number,
+  title: string,
+  expiryISO: string,
+  reminderDays: number[],
+  now: Date
+): {
+  candidates: NotificationCandidate[];
+  skippedPast: number;
+  skippedInvalidDate: number;
+} {
+  const expiryAtEight = createExpiryDateAtEight(expiryISO);
+
+  if (!expiryAtEight) {
+    return {
+      candidates: [],
+      skippedPast: 0,
+      skippedInvalidDate: 1
+    };
+  }
+
+  const uniqueDays = [...new Set(reminderDays)]
+    .filter((days) => Number.isInteger(days) && days >= 0)
+    .sort((a, b) => b - a);
+
+  const candidates: NotificationCandidate[] = [];
+  let skippedPast = 0;
+
+  for (const days of uniqueDays) {
+    const fireAt = new Date(expiryAtEight);
     fireAt.setDate(fireAt.getDate() - days);
 
+    // Не изпращаме пропуснати напомняния със закъснение.
     if (fireAt.getTime() <= now.getTime()) {
-      // already in the past — skip
+      skippedPast += 1;
       continue;
     }
 
-    const body =
-      days === 0
-        ? input.bodyTemplates.today
-        : days === 1
-          ? input.bodyTemplates.tomorrow
-          : input.bodyTemplates.daysTemplate.replace("{n}", String(days));
-
-    try {
-      await Notifications.scheduleNotificationAsync({
-        identifier: buildIdentifier(input.docId, days),
-        content: {
-          title: input.notifTitleTemplate.replace("{title}", input.title),
-          body,
-          data: { docId: input.docId },
-          // Задаваме бадж за конкретното известие.
-          // Когато известието се задейства, баджът ще стане 1.
-          badge: 1,
-          // Свързваме известието с нашия Android канал
-          ...Platform.select({
-            android: {
-              channelId: "default"
-            }
-          })
-        },
-        trigger: {
-          type: Notifications.SchedulableTriggerInputTypes.DATE,
-          date: fireAt
-        }
-      });
-    } catch (e) {
-      console.warn("[Notif] schedule failed:", e);
-    }
+    candidates.push({
+      identifier: buildIdentifier(docId, days),
+      docId,
+      title,
+      days,
+      fireAt
+    });
   }
+
+  return {
+    candidates,
+    skippedPast,
+    skippedInvalidDate: 0
+  };
+}
+
+async function configureAndroidChannel(): Promise<void> {
+  if (Platform.OS !== "android") return;
+
+  await Notifications.setNotificationChannelAsync("default", {
+    name: "Expiry reminders",
+    importance: Notifications.AndroidImportance.MAX,
+    vibrationPattern: [0, 250, 250, 250],
+    showBadge: true
+  });
+}
+
+export async function getNotificationPermission(): Promise<{
+  granted: boolean;
+  canAskAgain: boolean;
+}> {
+  if (Platform.OS === "web") {
+    return { granted: false, canAskAgain: false };
+  }
+
+  const settings = await Notifications.getPermissionsAsync();
+
+  return {
+    granted: isPermissionGranted(settings),
+    canAskAgain: settings.canAskAgain ?? false
+  };
 }
 
 /**
- * Cancel all notifications previously scheduled for this document
- * (across all reminder days).
- * No-op on web.
+ * Извиква се само след действие на потребителя, например при запазване
+ * на документ с активни напомняния.
  */
+export async function ensurePermission(): Promise<{
+  granted: boolean;
+  canAskAgain: boolean;
+}> {
+  if (Platform.OS === "web") {
+    return { granted: false, canAskAgain: false };
+  }
+
+  // На Android 13+ каналът трябва да съществува преди permission prompt-а.
+  await configureAndroidChannel();
+
+  const current = await Notifications.getPermissionsAsync();
+
+  if (isPermissionGranted(current)) {
+    return {
+      granted: true,
+      canAskAgain: current.canAskAgain ?? true
+    };
+  }
+
+  if (!current.canAskAgain) {
+    return {
+      granted: false,
+      canAskAgain: false
+    };
+  }
+
+  const requested = await Notifications.requestPermissionsAsync({
+    ios: {
+      allowAlert: true,
+      allowBadge: true,
+      allowSound: true
+    }
+  });
+
+  return {
+    granted: isPermissionGranted(requested),
+    canAskAgain: requested.canAskAgain ?? false
+  };
+}
+
+async function cancelAllAppNotifications(): Promise<number> {
+  const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+
+  const appNotifications = scheduled.filter((notification) =>
+    notification.identifier.startsWith(`${ID_PREFIX}:`)
+  );
+
+  await Promise.all(
+    appNotifications.map((notification) =>
+      Notifications.cancelScheduledNotificationAsync(notification.identifier)
+    )
+  );
+
+  return appNotifications.length;
+}
+
+/**
+ * Единствената функция, която планира всички нотификации.
+ * Не иска разрешение сама — при отказ просто връща skippedPermission: true.
+ */
+export async function syncAllNotifications(
+  copy: NotificationCopy
+): Promise<NotificationSyncResult> {
+  const result: NotificationSyncResult = {
+    scheduled: 0,
+    cancelled: 0,
+    skippedPast: 0,
+    skippedInvalidDate: 0,
+    skippedCapacity: 0,
+    skippedPermission: false
+  };
+
+  if (Platform.OS === "web") {
+    result.skippedPermission = true;
+    return result;
+  }
+
+  await configureAndroidChannel();
+
+  const permission = await getNotificationPermission();
+
+  if (!permission.granted) {
+    result.skippedPermission = true;
+    return result;
+  }
+
+  const documents = await getAllDocuments();
+  const now = new Date();
+
+  const candidates: NotificationCandidate[] = [];
+
+  for (const document of documents) {
+    const documentCandidates = getCandidatesForDocument(
+      document.id,
+      document.title,
+      document.expiry_date,
+      parseNotifyDays(document.notify_days_before),
+      now
+    );
+
+    candidates.push(...documentCandidates.candidates);
+    result.skippedPast += documentCandidates.skippedPast;
+    result.skippedInvalidDate += documentCandidates.skippedInvalidDate;
+  }
+
+  candidates.sort((a, b) => a.fireAt.getTime() - b.fireAt.getTime());
+
+  // Премахва само нотификациите на Expiry Tracker.
+  result.cancelled = await cancelAllAppNotifications();
+
+  const maxCandidates =
+    Platform.OS === "ios"
+      ? candidates.slice(0, IOS_PENDING_NOTIFICATION_LIMIT)
+      : candidates;
+
+  result.skippedCapacity = candidates.length - maxCandidates.length;
+
+  for (const candidate of maxCandidates) {
+    await Notifications.scheduleNotificationAsync({
+      identifier: candidate.identifier,
+      content: {
+        title: copy.titleTemplate.replace("{title}", candidate.title),
+        body: createBody(candidate.days, copy),
+        data: {
+          docId: candidate.docId
+        },
+        badge: 1,
+        sound: "default"
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
+        date: candidate.fireAt,
+        ...(Platform.OS === "android" ? { channelId: "default" } : {})
+      }
+    });
+
+    result.scheduled += 1;
+  }
+
+  return result;
+}
+
+/*
+ * Тези функции се запазват временно, за да не се чупят текущите
+ * New/Edit екрани. В следващата стъпка ще ги заменим директно
+ * със syncAllNotifications след всяка промяна в базата.
+ */
+export async function scheduleForDocument(
+  input: ScheduleInput
+): Promise<NotificationSyncResult> {
+  return syncAllNotifications({
+    titleTemplate: input.notifTitleTemplate,
+    bodyToday: input.bodyTemplates.today,
+    bodyTomorrow: input.bodyTemplates.tomorrow,
+    bodyDays: input.bodyTemplates.daysTemplate
+  });
+}
+
+export async function rescheduleForDocument(
+  input: ScheduleInput & { previousReminderDays: number[] }
+): Promise<NotificationSyncResult> {
+  return scheduleForDocument(input);
+}
+
 export async function cancelForDocument(
   docId: number,
   reminderDays: number[]
 ): Promise<void> {
   if (Platform.OS === "web") return;
 
-  for (const days of reminderDays) {
-    try {
-      await Notifications.cancelScheduledNotificationAsync(
+  await Promise.all(
+    reminderDays.map((days) =>
+      Notifications.cancelScheduledNotificationAsync(
         buildIdentifier(docId, days)
-      );
-    } catch {
-      // identifier may not exist — ignore
-    }
-  }
-}
-
-/**
- * Cancel old + schedule new — used on edit.
- */
-export async function rescheduleForDocument(
-  input: ScheduleInput & { previousReminderDays: number[] }
-): Promise<void> {
-  await cancelForDocument(input.docId, input.previousReminderDays);
-  await scheduleForDocument(input);
+      )
+    )
+  );
 }

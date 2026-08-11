@@ -58,6 +58,7 @@ export const translations = {
       reminderHint: "We'll notify you on these days before expiry",
       notifPermissionMessage:
         "Allow notifications to get reminders before documents expire.",
+      notifPermissionDeniedTitle: "Notifications are off",
       notifTitleSoon: "{title} expires soon",
       notifBodyDays: "Expires in {n} days · tap to view",
       notifBodyTomorrow: "Expires tomorrow · tap to view",
@@ -120,6 +121,7 @@ export const translations = {
       statusActive: "Active"
     },
     common: {
+      ok: "OK",
       save: "Save",
       cancel: "Cancel",
       delete: "Delete",
@@ -236,6 +238,7 @@ export const translations = {
       reminderHint: "Ще получите известия в тези дни преди изтичането",
       notifPermissionMessage:
         "Позволете известия, за да получавате напомняния преди изтичане.",
+      notifPermissionDeniedTitle: "Известията са изключени",
       notifTitleSoon: "{title} изтича скоро",
       notifBodyDays: "Изтича след {n} дни · докоснете за преглед",
       notifBodyTomorrow: "Изтича утре · докоснете за преглед",
@@ -300,6 +303,7 @@ export const translations = {
       statusActive: "Активен"
     },
     common: {
+      ok: "OK",
       save: "Запази",
       cancel: "Отказ",
       delete: "Изтрий",
