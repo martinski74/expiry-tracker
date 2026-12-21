@@ -37,7 +37,7 @@ const REMINDER_OPTIONS: Array<{ days: number; key: string }> = [
 ];
 
 export default function SettingsScreen() {
-  const { colors } = useTheme();
+  const { colors, isDark, setTheme } = useTheme();
   const { t, locale, setLocale } = useI18n();
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -393,6 +393,92 @@ export default function SettingsScreen() {
           <View style={styles.langRow}>
             <LangButton value="en" label={t("settings.languageEnglish")} />
             <LangButton value="bg" label={t("settings.languageBulgarian")} />
+          </View>
+        </View>
+
+        {/* Appearance */}
+        <View
+          style={[
+            styles.card,
+            {
+              backgroundColor: colors.surfaceSecondary,
+              borderColor: colors.border
+            }
+          ]}
+          testID="settings-appearance"
+        >
+          <View style={styles.cardHead}>
+            <View
+              style={[
+                styles.iconWrap,
+                { backgroundColor: colors.brandTertiary }
+              ]}
+            >
+              <Ionicons
+                name={isDark ? "moon-outline" : "sunny-outline"}
+                size={20}
+                color={colors.brandPrimary}
+              />
+            </View>
+            <Text style={[styles.cardTitle, { color: colors.onSurface }]}>
+              {t("settings.appearance")}
+            </Text>
+          </View>
+          <View style={styles.langRow}>
+            <Pressable
+              testID="theme-btn-light"
+              onPress={() => {
+                triggerHaptic("selection");
+                setTheme("light");
+              }}
+              style={({ pressed }) => [
+                styles.langBtn,
+                {
+                  backgroundColor: !isDark
+                    ? colors.brandPrimary
+                    : colors.surfaceSecondary,
+                  borderColor: !isDark ? colors.brandPrimary : colors.border,
+                  opacity: pressed ? 0.85 : 1
+                }
+              ]}
+            >
+              <Text
+                style={{
+                  color: !isDark ? colors.onBrandPrimary : colors.onSurface,
+                  fontWeight: "700",
+                  fontSize: fontSize.base
+                }}
+              >
+                {t("settings.themeLight")}
+              </Text>
+            </Pressable>
+            <Pressable
+              testID="theme-btn-dark"
+              onPress={() => {
+                triggerHaptic("selection");
+                setTheme("dark");
+              }}
+              style={({ pressed }) => [
+                styles.langBtn,
+                {
+                  backgroundColor: isDark
+                    ? colors.brandPrimary
+                    : colors.surfaceSecondary,
+                  borderColor: isDark ? colors.brandPrimary : colors.border,
+                  opacity: pressed ? 0.85 : 1
+                }
+              ]}
+            >
+              <Text
+                style={{
+                  color: isDark ? colors.onBrandPrimary : colors.onSurface,
+                  fontWeight: "700",
+                  fontSize: fontSize.base
+                }}
+              >
+                {t("settings.themeDark")}
+              </Text>
+            </Pressable>
           </View>
         </View>
 

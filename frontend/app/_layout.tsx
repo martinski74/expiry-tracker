@@ -10,7 +10,7 @@ import Purchases from "react-native-purchases";
 import Constants from "expo-constants";
 import { PremiumProvider } from "../src/hooks/usePremium";
 import { I18nProvider, useI18n } from "../src/i18n/I18nProvider";
-import { ThemeProvider } from "../src/theme/ThemeProvider";
+import { ThemeProvider, useTheme } from "../src/theme/ThemeProvider";
 import { DbProvider, useDb } from "../src/db/DbProvider";
 import { applyDefaultFontFamily, useAppFonts } from "../src/theme/fonts";
 import { loadHapticsPreference } from "../src/preferences/hapticsPreference";
@@ -23,6 +23,11 @@ const API_KEY: string | undefined =
   Constants.expoConfig?.extra?.revenueCatApiKeyAndroid;
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
+
+function ThemedStatusBar() {
+  const { isDark } = useTheme();
+  return <StatusBar style={isDark ? "light" : "dark"} />;
+}
 
 function NotificationBootstrap() {
   const { ready } = useDb();
@@ -123,7 +128,7 @@ export default function RootLayout() {
               <DbProvider>
                 <NotificationBootstrap />
 
-                <StatusBar style="auto" />
+                <ThemedStatusBar />
 
                 <Stack screenOptions={{ headerShown: false }}>
                   <Stack.Screen name="(tabs)" />
