@@ -58,6 +58,11 @@ export default function SettingsScreen() {
     await setHapticsOn(value);
   };
 
+  const handlePrivacyAndTermsPress = () => {
+    triggerHaptic("selection");
+    router.push("/privacy");
+  };
+
   const loadStats = useCallback(async () => {
     const docs = await getAllDocuments();
     let expiring = 0;
@@ -613,6 +618,45 @@ export default function SettingsScreen() {
           </Text>
         </View>
 
+        {/* Privacy & Terms */}
+        <Pressable
+          testID="settings-privacy-terms"
+          onPress={handlePrivacyAndTermsPress}
+          style={({ pressed }) => [
+            styles.card,
+            styles.linkCard,
+            {
+              backgroundColor: colors.surfaceSecondary,
+              borderColor: colors.border,
+              opacity: pressed ? 0.85 : 1
+            }
+          ]}
+        >
+          <View style={styles.linkRowLeft}>
+            <View
+              style={[
+                styles.iconWrap,
+                styles.linkIconWrap,
+                { backgroundColor: colors.brandTertiary }
+              ]}
+            >
+              <Ionicons
+                name="shield-outline"
+                size={20}
+                color={colors.brandPrimary}
+              />
+            </View>
+            <Text style={[styles.cardTitle, { color: colors.onSurface }]}>
+              {t("settings.privacyAndTerms")}
+            </Text>
+          </View>
+          <Ionicons
+            name="chevron-forward"
+            size={18}
+            color={colors.onSurfaceTertiary}
+          />
+        </Pressable>
+
         {/* About */}
         <View
           style={[
@@ -799,6 +843,20 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center"
+  },
+  linkCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between"
+  },
+  linkRowLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    flex: 1,
+    marginRight: spacing.md
+  },
+  linkIconWrap: {
+    borderRadius: radius.pill
   },
   aboutLabel: { fontSize: fontSize.base, fontWeight: "500" },
   aboutValue: { fontSize: fontSize.base, fontWeight: "700" }
